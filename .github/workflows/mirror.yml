@@ -1,0 +1,60 @@
+name: Mirror code from AtomGit
+
+# AtomGit (https://atomgit.com/GewisLab/qwen3_5_0.8B_ascend) is the primary repository.
+# This GitHub repo is a code-only mirror: models, datasets, media and reports are excluded.
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-code-from-atomgit
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Sync code paths from AtomGit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code-only mirror
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sparse checkout AtomGit primary
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://atomgit.com/GewisLab/qwen3_5_0.8B_ascend.git /tmp/atomgit
+          cd /tmp/atomgit
+          git sparse-checkout set \
+            mindspeed_mm cann_ops evaluation scenario scripts tests frontend \
+            hydra_configs examples .agents docs .github
+
+      - name: Sync code files (exclude weights/data/media/reports)
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude '.git' --exclude '__pycache__' --exclude '*.pyc' \
+            --exclude '/models/' --exclude '/data/' --exclude '/demo/' \
+            --exclude '/reports/' --exclude '/submission/' \
+            --exclude '*.png' --exclude '*.jpg' --exclude '*.jpeg' \
+            --exclude '*.pdf' --exclude '*.pptx' --exclude '*.mp4' \
+            --exclude '.gitattributes' \
+            /tmp/atomgit/ ./
+
+      - name: Commit and push changes
+        run: |
+          set -euo pipefail
+          git config user.name "GewisLab Mirror Bot"
+          git config user.email "1832259@aliyun.com"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes."
+            exit 0
+          fi
+          git add -A
+          git commit -m "mirror: sync code from AtomGit"
+          git push origin main
